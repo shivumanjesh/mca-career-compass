@@ -75,3 +75,9 @@ class StudentUpdateSerializer(serializers.Serializer):
     phone = serializers.CharField(max_length=30, required=False, allow_blank=True)
     status = serializers.ChoiceField(choices=StudentProfile.Status.choices, required=False)
 
+
+class StudentBulkTempPasswordSerializer(serializers.Serializer):
+    temporary_password = serializers.CharField(write_only=True, min_length=10, max_length=128)
+    cohort_id = serializers.UUIDField(required=False, allow_null=True)
+    only_unusable_password = serializers.BooleanField(required=False, default=True)
+

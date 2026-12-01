@@ -154,6 +154,19 @@ export async function updateStudent(
   return res.data;
 }
 
+export async function bulkSetStudentTemporaryPassword(payload: {
+  temporary_password: string;
+  cohort_id?: string | null;
+  only_unusable_password: boolean;
+}): Promise<{ updated_count: number; skipped_count: number }> {
+  await ensureCsrfCookie();
+  const res = await apiClient.post<{ updated_count: number; skipped_count: number }>(
+    "/students/bulk-temporary-password/",
+    payload,
+  );
+  return res.data;
+}
+
 // Faculty
 export async function listFaculty(params?: {
   page?: number;

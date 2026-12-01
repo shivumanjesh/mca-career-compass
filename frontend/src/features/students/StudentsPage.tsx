@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
-import { Copy, Plus, Search } from "lucide-react";
+import { Copy, KeyRound, Plus, Search } from "lucide-react";
 import { AppShell } from "../../components/AppShell";
 import { DataTable, type ColumnDef } from "../../components/DataTable";
 import { Modal } from "../../components/Modal";
@@ -7,6 +7,7 @@ import { StatusBadge } from "../../components/StatusBadge";
 import { useAuth } from "../../app/AuthContext";
 import { parseApiError } from "../../services/apiClient";
 import {
+  bulkSetStudentTemporaryPassword,
   createStudent,
   listCohorts,
   listStudents,
@@ -44,6 +45,16 @@ export const StudentsPage: React.FC = () => {
 
   const [onboardingModal, setOnboardingModal] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [banner, setBanner] = useState<string | null>(null);
+
+  // Bulk Temporary Password Modal
+  const [bulkPwOpen, setBulkPwOpen] = useState(false);
+  const [bulkCohortId, setBulkCohortId] = useState("");
+  const [bulkOnlyUnusable, setBulkOnlyUnusable] = useState(true);
+  const [bulkTempPw, setBulkTempPw] = useState("");
+  const [bulkConfirmPw, setBulkConfirmPw] = useState("");
+  const [bulkSaving, setBulkSaving] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -243,20 +254,42 @@ export const StudentsPage: React.FC = () => {
           </div>
 
           {canManage && (
-            <button
-              type="button"
-              onClick={openCreate}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#0F2942] hover:bg-[#1E3A5F] px-4 py-2 text-sm font-medium text-white"
-            >
-              <Plus className="h-4 w-4" />
-              Add Student
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setBulkCohortId(cohortFilter);
+                  setBulkOnlyUnusable(true);
+                  setBulkTempPw("");
+                  setBulkConfirmPw("");
+                  setBulkError(null);
+                  setBulkPwOpen(true);
+                }}
+                className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 px-3.5 py-2 text-sm font-medium text-[#0F2942]"
+              >
+                <KeyRound className="h-4 w-4 text-[#0D9488]" />
+                Bulk Temp Password
+              </button>
+              <button
+                type="button"
+                onClick={openCreate}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0F2942] hover:bg-[#1E3A5F] px-4 py-2 text-sm font-medium text-white"
+              >
+                <Plus className="h-4 w-4" />
+                Add Student
+              </button>
+            </div>
           )}
         </div>
 
         {error && (
           <div className="rounded-lg border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             {error}
+          </div>
+        )}
+        {banner && (
+          <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
+            {banner}
           </div>
         )}
 
@@ -425,6 +458,127 @@ export const StudentsPage: React.FC = () => {
             </div>
           </div>
         )}
+      </Modal>
+
+      <Modal
+        open={bulkPwOpen}
+        onClose={() => setBulkPwOpen(false)}
+        title="Set Bulk Temporary Onboarding Password"
+        subtitle="Students will be required to change this temporary password immediately on login."
+      >
+        <form
+          className="space-y-4"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            setBulkError(null);
+            if (bulkTempPw.length < 10) {
+              setBulkError("Temporary password must be at least 10 characters.");
+              return;
+            }
+            if (bulkTempPw !== bulkConfirmPw) {
+              setBulkError("Passwords do not match.");
+              return;
+            }
+            setBulkSaving(true);
+            try {
+              const res = await bulkSetStudentTemporaryPassword({
+                temporary_password: bulkTempPw,
+                cohort_id: bulkCohortId || null,
+                only_unusable_password: bulkOnlyUnusable,
+              });
+              setBulkPwOpen(false);
+              setBanner(
+                `Temporary password applied to ${res.updated_count} active student(s)` +
+                  (res.skipped_count > 0 ? ` (${res.skipped_count} already had passwords and were skipped).` : "."),
+              );
+            } catch (err) {
+              setBulkError(parseApiError(err).message);
+            } finally {
+              setBulkSaving(false);
+            }
+          }}
+        >
+          {bulkError && (
+            <div className="rounded-lg border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs text-rose-700">
+              {bulkError}
+            </div>
+          )}
+
+          <div>
+            <label className="block text-xs font-medium text-slate-700 mb-1">Target Cohort</label>
+            <select
+              value={bulkCohortId}
+              onChange={(e) => setBulkCohortId(e.target.value)}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+            >
+              <option value="">All Active Students in Institution</option>
+              {cohorts.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.programme_code} {c.batch_name} Sem-{c.semester} ({c.section})
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <label className="flex items-start gap-2 rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={bulkOnlyUnusable}
+              onChange={(e) => setBulkOnlyUnusable(e.target.checked)}
+              className="mt-0.5 rounded border-slate-300"
+            />
+            <span>
+              <strong>Only students without a password yet</strong> (recommended for bulk-imported students; skips students who already set their password).
+            </span>
+          </label>
+
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Temporary Password (min 10 chars) *
+              </label>
+              <input
+                type="password"
+                required
+                minLength={10}
+                value={bulkTempPw}
+                onChange={(e) => setBulkTempPw(e.target.value)}
+                placeholder="e.g., MittExam@2026"
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-700 mb-1">
+                Confirm Password *
+              </label>
+              <input
+                type="password"
+                required
+                minLength={10}
+                value={bulkConfirmPw}
+                onChange={(e) => setBulkConfirmPw(e.target.value)}
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end gap-2 pt-2">
+            <button
+              type="button"
+              onClick={() => setBulkPwOpen(false)}
+              className="rounded-lg border border-slate-300 px-4 py-2 text-sm"
+            >
+              Cancel
+            </button>
+            <button
+              type="submit"
+              disabled={bulkSaving}
+              className="rounded-lg bg-[#0F2942] px-4 py-2 text-sm font-medium text-white hover:bg-[#1E3A5F] disabled:opacity-50"
+            >
+              {bulkSaving ? "Applying..." : "Apply Temporary Password"}
+            </button>
+          </div>
+        </form>
       </Modal>
     </AppShell>
   );

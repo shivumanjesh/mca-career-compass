@@ -1,5 +1,6 @@
 """Authentication, tenancy context, RBAC, and audit tests."""
-from django.test import TestCase
+from django.core import mail
+from django.test import TestCase, override_settings
 from rest_framework.test import APIClient
 
 from apps.accounts.models import PlatformRole, Role, User
@@ -223,4 +224,18 @@ class AuthAndRbacTests(TestCase):
             format="json",
         )
         self.assertEqual(login_res.status_code, 200)
+
+    def test_password_reset_request_uses_configured_frontend_base_url(self):
+        with override_settings(
+            EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
+            FRONTEND_BASE_URL="https://compass.example.edu",
+        ):
+            res = self.client.post(
+                "/api/v1/auth/password-reset/request/",
+                {"email": "student1@mitt.test"},
+                format="json",
+            )
+            self.assertEqual(res.status_code, 200)
+            self.assertEqual(len(mail.outbox), 1)
+            self.assertIn("https://compass.example.edu/reset-password?", mail.outbox[0].body)
 

@@ -10,11 +10,16 @@ from apps.accounts.permissions import HasAnyPermission, HasInstitutionPermission
 from apps.core.pagination import StandardResultsSetPagination
 from apps.students.models import StudentProfile
 from apps.students.serializers import (
+    StudentBulkTempPasswordSerializer,
     StudentCreateSerializer,
     StudentProfileSerializer,
     StudentUpdateSerializer,
 )
-from apps.students.services import create_student_profile, update_student_profile
+from apps.students.services import (
+    bulk_set_student_temporary_password,
+    create_student_profile,
+    update_student_profile,
+)
 from apps.tenancy.mixins import require_active_institution, require_active_membership
 
 
@@ -115,6 +120,27 @@ class StudentDetailView(APIView):
             request=request,
         )
         return Response(StudentProfileSerializer(updated).data)
+
+
+class StudentBulkTempPasswordView(APIView):
+    """Set a temporary onboarding password (must_change_password=True) for active/bulk-imported students."""
+
+    permission_classes = [HasInstitutionPermission("institution.student.manage")]
+
+    def post(self, request):
+        inst = require_active_institution(request)
+        serializer = StudentBulkTempPasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        result = bulk_set_student_temporary_password(
+            institution=inst,
+            temporary_password=data["temporary_password"],
+            cohort_id=data.get("cohort_id"),
+            only_unusable_password=data.get("only_unusable_password", True),
+            actor_user=request.user,
+            request=request,
+        )
+        return Response(result, status=status.HTTP_200_OK)
 
 
 class StudentSelfProfileView(APIView):

@@ -249,12 +249,19 @@ def request_password_reset(*, email: str, request=None) -> None:
         return
     payload = build_password_reset_payload(user)
     reset_path = f"/reset-password?uid={payload['uid']}&token={payload['token']}"
+    base_url = getattr(settings, "FRONTEND_BASE_URL", "").strip().rstrip("/")
+    if base_url:
+        reset_url = f"{base_url}{reset_path}"
+    elif request is not None:
+        reset_url = request.build_absolute_uri(reset_path)
+    else:
+        reset_url = reset_path
     send_mail(
         subject="MCA Career Compass — Password Setup / Reset",
         message=(
             f"Hello {user.full_name},\n\n"
             f"Use the following secure link to set or reset your password:\n"
-            f"http://localhost:5173{reset_path}\n\n"
+            f"{reset_url}\n\n"
             "If you did not request this, you can safely ignore this message."
         ),
         from_email=settings.DEFAULT_FROM_EMAIL,

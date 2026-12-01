@@ -1,5 +1,5 @@
 import React from "react";
-import { Navigate, Link } from "react-router-dom";
+import { Navigate, Link, useLocation } from "react-router-dom";
 import { ShieldAlert } from "lucide-react";
 import { useAuth } from "../app/AuthContext";
 
@@ -17,6 +17,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   loginPath = "/login",
 }) => {
   const { auth, loading, hasPermission } = useAuth();
+  const location = useLocation();
 
   if (loading) {
     return (
@@ -28,6 +29,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (!auth) {
     return <Navigate to={loginPath} replace />;
+  }
+
+  if (auth.user.must_change_password && location.pathname !== "/account/security") {
+    return <Navigate to="/account/security" replace />;
   }
 
   const missingSingle = Boolean(requiredPermission && !hasPermission(requiredPermission));

@@ -221,3 +221,81 @@ class AcademicsStudentsFacultyTests(TestCase):
             403,
         )
 
+    def test_bulk_temporary_onboarding_password_and_audit_safety(self):
+        self._login("admin", "admin@mitt.test", "MITT")
+
+        # Create one passwordless student (simulating bulk import) & one student with existing password
+        self.client.post(
+            "/api/v1/students/",
+            {
+                "email": "nopass@mitt.test",
+                "first_name": "Bulk",
+                "registration_no": "4MT25MC201",
+                "cohort_id": str(self.cohort_a1.id),
+            },
+            format="json",
+        )
+        self.client.post(
+            "/api/v1/students/",
+            {
+                "email": "haspass@mitt.test",
+                "first_name": "Existing",
+                "registration_no": "4MT25MC202",
+                "cohort_id": str(self.cohort_a1.id),
+                "password": "PrivatePassword!99",
+            },
+            format="json",
+        )
+
+        # Apply temporary password ONLY to students without a usable password
+        res = self.client.post(
+            "/api/v1/students/bulk-temporary-password/",
+            {
+                "temporary_password": "CohortTemp!2026",
+                "cohort_id": str(self.cohort_a1.id),
+                "only_unusable_password": True,
+            },
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data["updated_count"], 1)
+        self.assertEqual(res.data["skipped_count"], 1)
+
+        # Ensure audit log does NOT leak plaintext password
+        ev = AuditEvent.objects.get(institution=self.inst_a, action="STUDENT_BULK_TEMP_PASSWORD_SET")
+        self.assertNotIn("CohortTemp!2026", str(ev.after_json))
+
+        # Passwordless student can now sign in and sees must_change_password=True
+        login_res = self.client.post(
+            "/api/v1/auth/login/",
+            {
+                "portal": "academic",
+                "identifier": "4MT25MC201",
+                "password": "CohortTemp!2026",
+                "institution_code": "MITT",
+            },
+            format="json",
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self.assertTrue(login_res.data["user"]["must_change_password"])
+
+        # Student updates password to their own private password -> must_change_password clears
+        ch_res = self.client.post(
+            "/api/v1/auth/change-password/",
+            {"old_password": "CohortTemp!2026", "new_password": "MyOwnPrivatePass!2026"},
+            format="json",
+        )
+        self.assertEqual(ch_res.status_code, 200)
+        me_res = self.client.get("/api/v1/auth/me/")
+        self.assertFalse(me_res.data["user"]["must_change_password"])
+
+        # Student cannot call bulk-temporary-password endpoint
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/students/bulk-temporary-password/",
+                {"temporary_password": "Unauthorized!123"},
+                format="json",
+            ).status_code,
+            403,
+        )
+
